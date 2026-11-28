@@ -550,17 +550,18 @@ private:
 // ---------------------------------------------------------------------------
 // Search
 // ---------------------------------------------------------------------------
-// Tuning-only search constants.  The compiled-in defaults reproduce the
-// shipped engine exactly, so a run without any Tune* UCI option behaves
-// identically to the code before these hooks existed.  They are plain ints
-// (not atomics) because setoption stops and joins every search worker before
-// writing them.  LMR values are scaled by 100.
+// Search constants.  The compiled-in defaults are the values accepted by the
+// SPSA tuning run (docs/reports/SPSA_TUNING.md).  Every value can still be
+// overridden at runtime with the Tune* UCI options; setting the historical
+// defaults (85/90/5/75/225/2) restores the pre-tuning search tree exactly.
+// They are plain ints (not atomics) because setoption stops and joins every
+// search worker before writing them.  LMR values are scaled by 100.
 struct SearchTuning {
-    int rfp = 85;       // reverse futility: eval - rfp * depth >= beta
-    int futility = 90;  // futility: eval + base + base * depth <= alpha
-    int lmp = 5;        // late move pruning: legal >= lmp + depth * depth
-    int lmrBase = 75;   // LMR base x100 (0.75)
-    int lmrDiv = 225;   // LMR divisor x100 (2.25)
+    int rfp = 78;       // reverse futility: eval - rfp * depth >= beta
+    int futility = 82;  // futility: eval + base + base * depth <= alpha
+    int lmp = 6;        // late move pruning: legal >= lmp + depth * depth
+    int lmrBase = 69;   // LMR base x100 (0.69)
+    int lmrDiv = 231;   // LMR divisor x100 (2.31)
     int nullBase = 2;   // null move: R = base + depth/4 + ...
 };
 

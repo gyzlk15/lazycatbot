@@ -267,8 +267,8 @@ private:
            << " min 0 max 1500\n";
         os << "option name NNUEMaterial type spin default "
            << NNUE::getNetMaterial() << " min 0 max 100\n";
-        // Tuning hooks.  The defaults are the shipped search constants, so
-        // leaving these unset preserves the engine's behavior exactly.
+        // Tuning hooks.  The defaults are the SPSA-tuned search constants;
+        // setting the historical values restores the pre-tuning behavior.
         os << "option name TuneRFP type spin default " << searchTuning.rfp
            << " min 0 max 300\n";
         os << "option name TuneFutility type spin default "
