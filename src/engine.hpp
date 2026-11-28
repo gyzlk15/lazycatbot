@@ -550,6 +550,27 @@ private:
 // ---------------------------------------------------------------------------
 // Search
 // ---------------------------------------------------------------------------
+// Tuning-only search constants.  The compiled-in defaults reproduce the
+// shipped engine exactly, so a run without any Tune* UCI option behaves
+// identically to the code before these hooks existed.  They are plain ints
+// (not atomics) because setoption stops and joins every search worker before
+// writing them.  LMR values are scaled by 100.
+struct SearchTuning {
+    int rfp = 85;       // reverse futility: eval - rfp * depth >= beta
+    int futility = 90;  // futility: eval + base + base * depth <= alpha
+    int lmp = 5;        // late move pruning: legal >= lmp + depth * depth
+    int lmrBase = 75;   // LMR base x100 (0.75)
+    int lmrDiv = 225;   // LMR divisor x100 (2.25)
+    int nullBase = 2;   // null move: R = base + depth/4 + ...
+};
+
+extern SearchTuning searchTuning;
+
+// Apply one Tune* UCI option (clamped to the advertised range).  Rebuilds the
+// LMR table when needed.  Returns false for an unknown option name.  Must only
+// be called while no search is running.
+bool setSearchTuningValue(const std::string& name, int value);
+
 struct SearchLimits {
     int64_t wtime = -1;
     int64_t btime = -1;

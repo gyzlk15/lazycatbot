@@ -22,6 +22,7 @@ dashboard.err
 
 # Build output
 build/
+build-spsa/
 build_*/
 *.exe
 *.obj

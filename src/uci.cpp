@@ -267,6 +267,20 @@ private:
            << " min 0 max 1500\n";
         os << "option name NNUEMaterial type spin default "
            << NNUE::getNetMaterial() << " min 0 max 100\n";
+        // Tuning hooks.  The defaults are the shipped search constants, so
+        // leaving these unset preserves the engine's behavior exactly.
+        os << "option name TuneRFP type spin default " << searchTuning.rfp
+           << " min 0 max 300\n";
+        os << "option name TuneFutility type spin default "
+           << searchTuning.futility << " min 0 max 300\n";
+        os << "option name TuneLMP type spin default " << searchTuning.lmp
+           << " min 1 max 20\n";
+        os << "option name TuneLMRBase type spin default "
+           << searchTuning.lmrBase << " min 0 max 200\n";
+        os << "option name TuneLMRDiv type spin default "
+           << searchTuning.lmrDiv << " min 50 max 500\n";
+        os << "option name TuneNullBase type spin default "
+           << searchTuning.nullBase << " min 1 max 6\n";
         os << "option name SyzygyPath type string default <empty>\n";
         os << "option name SyzygyProbeDepth type spin default 1 min 1 max 100\n";
         os << "option name Syzygy50MoveRule type check default true\n";
@@ -362,6 +376,10 @@ private:
         } else if (name == "UseNNUE") {
             stopAndWait();
             NNUE::setEnabled(value == "true" || value == "1");
+        } else if (name.rfind("Tune", 0) == 0) {
+            stopAndWait();
+            if (!setSearchTuningValue(name, safeInt(value, 0)))
+                Output::line("info string unknown tuning option: " + name);
         } else if (name == "SyzygyPath") {
             stopAndWait();
             const std::string path = (value == "<empty>") ? "" : value;

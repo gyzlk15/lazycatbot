@@ -4,6 +4,9 @@
 
 namespace chess {
 
+// Runtime-tunable copies of the search pruning constants.  See engine.hpp.
+SearchTuning searchTuning;
+
 // ---------------------------------------------------------------------------
 // Transposition table
 // ---------------------------------------------------------------------------
@@ -64,20 +67,49 @@ int tbScore(Syzygy::Wdl wdl, int ply, bool rule50) {
 }
 
 int lmrTable[64][64];
-std::once_flag lmrOnce;
 
-void initLmr() {
-    std::call_once(lmrOnce, [] {
-        for (int d = 1; d < 64; ++d)
-            for (int m = 1; m < 64; ++m) {
-                double r =
-                    0.75 + std::log(double(d)) * std::log(double(m)) / 2.25;
-                lmrTable[d][m] = int(r);
-            }
-    });
+// Recompute the late-move-reduction table from the current tuning values.
+// The default base/divisor reproduce the historical formula exactly:
+//   int(0.75 + log(d) * log(m) / 2.25)
+void rebuildLmrTable() {
+    const int base = searchTuning.lmrBase;
+    const int div = std::max(1, searchTuning.lmrDiv);
+    for (int d = 1; d < 64; ++d)
+        for (int m = 1; m < 64; ++m) {
+            double r = base / 100.0 +
+                       std::log(double(d)) * std::log(double(m)) /
+                           (div / 100.0);
+            lmrTable[d][m] = int(r);
+        }
 }
 
+// Populate the default table at program start.  setSearchTuningValue()
+// recomputes it between searches, when no worker thread can be reading it.
+struct LmrBootstrap {
+    LmrBootstrap() { rebuildLmrTable(); }
+} lmrBootstrap;
+
 } // namespace
+
+bool setSearchTuningValue(const std::string& name, int value) {
+    if (name == "TuneRFP") {
+        searchTuning.rfp = std::clamp(value, 0, 300);
+    } else if (name == "TuneFutility") {
+        searchTuning.futility = std::clamp(value, 0, 300);
+    } else if (name == "TuneLMP") {
+        searchTuning.lmp = std::clamp(value, 1, 20);
+    } else if (name == "TuneLMRBase") {
+        searchTuning.lmrBase = std::clamp(value, 0, 200);
+    } else if (name == "TuneLMRDiv") {
+        searchTuning.lmrDiv = std::clamp(value, 50, 500);
+    } else if (name == "TuneNullBase") {
+        searchTuning.nullBase = std::clamp(value, 1, 6);
+    } else {
+        return false;
+    }
+    rebuildLmrTable();
+    return true;
+}
 
 int64_t Search::elapsedMs() const {
     return std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -389,7 +421,8 @@ int Search::negamax(int depth, int alpha, int beta, int ply, bool cutNode,
 
     // Reverse futility pruning
     if (!rootNode && !inCheck && !pvNode && depth <= 6 &&
-        staticEval - 85 * depth >= beta && std::abs(beta) < MATE_IN_MAX &&
+        staticEval - searchTuning.rfp * depth >= beta &&
+        std::abs(beta) < MATE_IN_MAX &&
         pos_.hasLegalMove())
         return staticEval;
 
@@ -438,7 +471,8 @@ int Search::negamax(int depth, int alpha, int beta, int ply, bool cutNode,
         staticEval >= beta && std::abs(beta) < MATE_IN_MAX &&
         pos_.histPly < MAX_HIST - 1 &&
         pos_.hasNonPawnMaterial(pos_.side) && pos_.makeNullMove()) {
-        int R = 2 + depth / 4 + std::min(3, (staticEval - beta) / 200);
+        int R = searchTuning.nullBase + depth / 4 +
+                std::min(3, (staticEval - beta) / 200);
         // A null move has no predecessor move for countermove ordering.
         moveStack_[ply + 1] = Move();
         int nullScore =
@@ -487,9 +521,10 @@ int Search::negamax(int depth, int alpha, int beta, int ply, bool cutNode,
         if (!rootNode && !inCheck && legal > 0 &&
             std::abs(alpha) < MATE_IN_MAX) {
             if (isQuiet && depth <= 4 &&
-                staticEval + 90 + 90 * depth <= alpha)
+                staticEval + searchTuning.futility * (1 + depth) <= alpha)
                 continue;
-            if (isQuiet && depth <= 5 && legal >= 5 + depth * depth)
+            if (isQuiet && depth <= 5 &&
+                legal >= searchTuning.lmp + depth * depth)
                 continue;
             if (!isQuiet && depth <= 6 && pos_.see(m) < -110 * depth)
                 continue;
@@ -695,7 +730,6 @@ void Search::printInfo(int depth, int score, int64_t elapsed) const {
 }
 
 void Search::run(const SearchLimits& limits) {
-    initLmr();
     const bool waitForStop = limits.waitForStop;
 
     // Cache tablebase settings for this search so the hot path does not read
