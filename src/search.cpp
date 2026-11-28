@@ -356,18 +356,21 @@ int Search::negamax(int depth, int alpha, int beta, int ply, bool cutNode,
         }
     }
 
-    // The TT key includes the halfmove clock (see transpositionKey()). In
-    // addition, close to the 50-move boundary the value may depend on history
-    // (repetition claims) that the key does not encode, so keep the TT move
-    // for ordering but disable cutoffs/stores there.
+    // The TT key excludes the halfmove clock, so entries carry a coarse clock
+    // bucket and cutoffs require a matching bucket.  Close to the 50-move
+    // boundary the value may also depend on history (repetition claims) that
+    // the key does not encode, so keep the TT move for ordering but disable
+    // cutoffs/stores there.
     const U64 ttKey = pos_.transpositionKey();
     const bool ttContextual = pos_.halfMove >= 90;
+    const uint8_t clockBucket = ttClockBucket(pos_.halfMove);
     TTEntry tte;
     bool ttHit = tt_.probe(ttKey, tte);
     Move ttMove = ttHit ? Move(tte.move) : Move();
     int ttScore = ttHit ? scoreFromTT(tte.score, ply) : 0;
 
-    if (ply > 0 && ttHit && tte.depth >= depth && !pvNode && !ttContextual) {
+    if (ply > 0 && ttHit && tte.depth >= depth && !pvNode &&
+        !ttContextual && tte.pad == clockBucket) {
         if (tte.bound == BOUND_EXACT) return ttScore;
         if (tte.bound == BOUND_LOWER && ttScore >= beta) return ttScore;
         if (tte.bound == BOUND_UPPER && ttScore <= alpha) return ttScore;
@@ -424,7 +427,7 @@ int Search::negamax(int depth, int alpha, int beta, int ply, bool cutNode,
             if (score >= probBeta) {
                 if (!ttContextual)
                     tt_.store(ttKey, depth - 4, scoreToTT(score, ply),
-                              staticEval, BOUND_LOWER, m);
+                              staticEval, BOUND_LOWER, m, clockBucket);
                 return score;
             }
         }
@@ -570,7 +573,7 @@ int Search::negamax(int depth, int alpha, int beta, int ply, bool cutNode,
         int value = inCheck ? -MATE + ply : 0;
         if (!stopped() && !ttContextual)
             tt_.store(ttKey, depth, scoreToTT(value, ply), staticEval,
-                      BOUND_EXACT, Move());
+                      BOUND_EXACT, Move(), clockBucket);
         return value;
     }
 
@@ -579,7 +582,7 @@ int Search::negamax(int depth, int alpha, int beta, int ply, bool cutNode,
                           ? BOUND_LOWER
                           : (bestScore > alphaOrig ? BOUND_EXACT : BOUND_UPPER);
         tt_.store(ttKey, depth, scoreToTT(bestScore, ply), staticEval,
-                  bound, bestMove);
+                  bound, bestMove, clockBucket);
     }
 
     return bestScore;
@@ -593,6 +596,7 @@ int Search::searchRoot(int depth, int alpha, int beta) {
     const int rootEval = evalStack_[0];
 
     const U64 ttKey = pos_.transpositionKey();
+    const uint8_t clockBucket = ttClockBucket(pos_.halfMove);
     TTEntry tte;
     Move ttMove;
     if (tt_.probe(ttKey, tte)) {
@@ -654,7 +658,7 @@ int Search::searchRoot(int depth, int alpha, int beta) {
                           ? BOUND_LOWER
                           : (bestScore > alphaOrig ? BOUND_EXACT : BOUND_UPPER);
         tt_.store(ttKey, depth, scoreToTT(bestScore, 0), rootEval, bound,
-                  bestMove);
+                  bestMove, clockBucket);
     }
     return bestScore;
 }
