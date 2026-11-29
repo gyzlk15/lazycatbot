@@ -1,9 +1,10 @@
 # SPSA tuning of search parameters
 
 Date: 2026-11-28 (SPSA loop and primary confirmation), 2026-11-29 (final
-confirmation)
-Branch: `nnue-pilot-spsa` (from `nnue-pilot-opt`, TT clock-bucket commit
-`81e99ad`)
+confirmation and disjoint holdout)
+Branch: `search-optimizations` (from `master` `21cadeb`; PR #1 merged as
+`05b2b7f`; TT and tuning commits rebased as `f0f7b03`, `9a9e28f`, `e93975e`,
+`4323dbd`)
 Model: `models/model-192-stride5.nnue`
 SHA256 `01813A43ACA34FFCFF3B8994147BF6CB73F5204643023B9C6B3E073F879491D4`
 
