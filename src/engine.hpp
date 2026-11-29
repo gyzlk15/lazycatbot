@@ -283,11 +283,12 @@ public:
     }
     bool epHashable() const;
 
-    // Zobrist key extended with the halfmove clock so that TT scores which
-    // depend on the 50-move rule are not reused across different clocks.
-    U64 transpositionKey() const {
-        return key ^ Zobrist::rule50[std::min(halfMove, 127)];
-    }
+    // The 50-move clock is deliberately not part of the TT key: keying on
+    // it fragments transpositions (the same position with a different clock
+    // lands in a different slot).  Entries carry a coarse clock bucket in
+    // their spare bits instead, and the search only accepts cutoffs when the
+    // bucket matches; see ttClockBucket().
+    U64 transpositionKey() const { return key; }
 
     void generateMoves(MoveList& list) const;
     void generateCaptures(MoveList& list) const;
@@ -387,6 +388,13 @@ enum Bound : uint8_t {
     BOUND_NONE = 0, BOUND_UPPER = 1, BOUND_LOWER = 2, BOUND_EXACT = 3
 };
 
+// Coarse 50-move clock bucket (0..7) stored in the three spare TT bits.
+// Cutoffs require a matching bucket, which bounds the clock mismatch to 15
+// plies while keeping 8 buckets instead of 128 distinct TT keys.
+inline uint8_t ttClockBucket(int halfMove) {
+    return uint8_t((halfMove < 0 ? 0 : (halfMove > 127 ? 127 : halfMove)) >> 4);
+}
+
 struct TTEntry {
     uint32_t key = 0;
     uint32_t move = 0;
@@ -406,7 +414,7 @@ static_assert(sizeof(TTEntry) == 16, "TTEntry must be 16 bytes");
 // busy bit:
 //
 //   tag  : signature(32) | checksum(23) | generation(8) | busy(1)
-//   data : move(19) | score(16) | eval(16) | depth(8) | bound(2) | pad(3)
+//   data : move(19) | score(16) | eval(16) | depth(8) | bound(2) | clock(3)
 //
 // Writer: tag=busy (relaxed), seq_cst fence, data (relaxed), tag=valid
 // (release).  Reader: tag1 (acquire), reject busy, data (acquire), tag2
@@ -444,7 +452,8 @@ public:
         return true;
     }
 
-    void store(U64 key, int depth, int score, int eval, Bound bound, Move m) {
+    void store(U64 key, int depth, int score, int eval, Bound bound, Move m,
+               uint8_t clockBucket) {
         size_t idx = key & mask_;
         const uint8_t gen = generation_.load(std::memory_order_relaxed);
         const uint32_t sig = signature(key);
@@ -462,7 +471,8 @@ public:
         uint64_t data = uint64_t(move) |
                         (uint64_t(uint16_t(int16_t(score))) << 19) |
                         (uint64_t(uint16_t(int16_t(eval))) << 35) |
-                        (uint64_t(d) << 51) | (uint64_t(b) << 59);
+                        (uint64_t(d) << 51) | (uint64_t(b) << 59) |
+                        (uint64_t(clockBucket & 7u) << 61);
         uint64_t tag = uint64_t(sig) | (uint64_t(checksum(data, gen)) << 32) |
                        (uint64_t(gen) << 55);
 
@@ -527,7 +537,7 @@ private:
         out.depth = uint8_t((data >> 51) & 0xFFu);
         out.bound = uint8_t((data >> 59) & 3u);
         out.gen = gen;
-        out.pad = 0;
+        out.pad = uint8_t((data >> 61) & 7u);
         return true;
     }
 
@@ -540,6 +550,28 @@ private:
 // ---------------------------------------------------------------------------
 // Search
 // ---------------------------------------------------------------------------
+// Search constants.  The compiled-in defaults are the values accepted by the
+// SPSA tuning run (docs/reports/SPSA_TUNING.md).  Every value can still be
+// overridden at runtime with the Tune* UCI options; setting the historical
+// defaults (85/90/5/75/225/2) restores the pre-tuning search tree exactly.
+// They are plain ints (not atomics) because setoption stops and joins every
+// search worker before writing them.  LMR values are scaled by 100.
+struct SearchTuning {
+    int rfp = 78;       // reverse futility: eval - rfp * depth >= beta
+    int futility = 82;  // futility: eval + base + base * depth <= alpha
+    int lmp = 6;        // late move pruning: legal >= lmp + depth * depth
+    int lmrBase = 69;   // LMR base x100 (0.69)
+    int lmrDiv = 231;   // LMR divisor x100 (2.31)
+    int nullBase = 2;   // null move: R = base + depth/4 + ...
+};
+
+extern SearchTuning searchTuning;
+
+// Apply one Tune* UCI option (clamped to the advertised range).  Rebuilds the
+// LMR table when needed.  Returns false for an unknown option name.  Must only
+// be called while no search is running.
+bool setSearchTuningValue(const std::string& name, int value);
+
 struct SearchLimits {
     int64_t wtime = -1;
     int64_t btime = -1;
