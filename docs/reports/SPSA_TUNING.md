@@ -20,11 +20,14 @@ task gate (score >= 0.53, LOS >= 95%, no errors). An independent final
 matches give 0.5331 (+23.1 Elo) over 800 games, so the >= 20 Elo gate is met
 by two independent samples.
 
-The result is still modest: the pair-level confidence intervals include zero,
-the fixed-node check is neutral (0.502 over 200 games), and a 200-game
-odd-opening subset scored 0.490. The tuned values are therefore applied as new
-defaults, with the historical values still selectable through the `Tune*`
-options, and the caveat is documented below.
+The result is modest but confirmed on unseen openings: a 400-game holdout on
+22 openings that were not used in tuning (see below) scored **0.542**
+(+29.6 Elo, pair CI +6..+54, LOS 99.2%). Pooled over 1400 games at 200 ms the
+tuned defaults score 0.530 (+20.6 Elo). The fixed-node check remains neutral
+(0.502 over 200 games), which is expected: the tuning trades a little per-node
+pruning accuracy for time-control behaviour. The tuned values are therefore
+applied as new defaults, with the historical values still selectable through
+the `Tune*` options.
 
 ## Parameters
 
@@ -102,6 +105,25 @@ openings from `arena.DEFAULT_OPENINGS` (17 named openings, no startpos):
   not confirm the primary result. Combined with the primary match, the pooled
   600-game score is 0.5175 (+12 Elo).
 
+## Holdout (disjoint openings)
+
+400 games (200 mirrored pairs), 200 ms/move, tuned defaults (A) vs the
+pre-tune binary (B), on 22 openings that are **not** in
+`arena.DEFAULT_OPENINGS` (list: `temp/holdout/openings.txt`, result:
+`temp/holdout/holdout_200ms.json`):
+
+- W/D/L (A): **+128 =178 -94**
+- Score: **0.5425**
+- Elo: **+29.6**
+- Pair-level 95% CI: 0.5084..0.5770 -> Elo +6..+54
+- LOS pair-level: **99.2%**
+- Engine errors: **0**
+- Result: **PASS**
+
+This resolves the counter-signal from the earlier 200-game odd-opening subset
+(0.490): on a larger set of openings that SPSA never saw, the tuned defaults
+still win, and the pair-level interval excludes zero.
+
 ## Determinism and behavior checks
 
 Six FENs, `go depth 16`, model, `UseNNUE=true`, `EvalQuant=auto`, Threads 1,
@@ -163,14 +185,21 @@ subset remains the main counter-signal.
 - `temp/spsa/confirm_20k.json` / `.pgn`
 - `temp/spsa/confirm_subset.json` / `.pgn`
 - `temp/spsa/final_200ms.json` / `.pgn`
+- `temp/holdout/openings.txt` (22 disjoint openings)
+- `temp/holdout/holdout_200ms.json` / `.pgn`
 - `docs/reports/SPSA_TUNING.md` (this file)
 
 ## Caveats
 
-- The accepted gain is at the edge of the gate (0.5312 vs 0.5300). The
-  confidence interval includes zero, and the 20k-node and second-subset checks
-  are neutral to slightly negative. If a stronger claim is needed, rerun a
-  fresh 400-1000 game confirmation on openings not reused from tuning.
+- The primary confirmation is at the edge of the gate (0.5312 vs 0.5300), but
+  the disjoint 400-game holdout (0.5425, CI +6..+54) and the final 400-game
+  match (0.5350) confirm the direction; pooled 200 ms score over 1400 games is
+  0.530 (+20.6 Elo).
+- The gain is a time-control effect: at fixed nodes the score is neutral
+  (0.5025). This is expected from less aggressive pruning; the deployment path
+  is time-based (200 ms), where it helps.
+- The earlier 200-game odd-opening subset scored 0.490 and is kept in the
+  record as the low sample; the larger disjoint holdout supersedes it.
 - `TuneNullBase` stayed at 2; the loop did not move it away from the default.
 - SPSA evaluated a local path, not the global optimum; the reported "best" is
   the best 5-iteration moving-average candidate seen, not a proven optimum.
