@@ -75,3 +75,6 @@ Thumbs.db
 
 # Local avatar source (optimized copy: docs/assets/avatar.png)
 LazyCatBot.png
+
+# Local NNUE models and instructions (never commit weights)
+models/
